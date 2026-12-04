@@ -22,13 +22,14 @@
 	const severityMax = 5;
 	const severitySegments = Array.from({ length: severityMax }, (_, i) => i < severity);
 
-	type DateRange = '7d' | 'month';
+	type DateRange = '7d' | 'month' | 'all';
 
 	let range = $state<DateRange>('7d');
 
 	const dateFilters: { id: DateRange; label: string }[] = [
 		{ id: '7d', label: 'Last 7 days' },
-		{ id: 'month', label: 'Last month' }
+		{ id: 'month', label: 'Last month' },
+		{ id: 'all', label: 'All' }
 	];
 
 	// Reasons map to the classification questions in Resources.md.
@@ -39,11 +40,35 @@
 	const REASON_ESCALATION = 'The frequency and volume of threatening messages is escalating';
 
 	const DAY_MS = 864e5;
+	// The table's Date column is the payload's time_sent, shown as a full timestamp.
 	const formatDate = (iso: string) =>
-		new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+		new Date(iso).toLocaleString('en-GB', {
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit'
+		});
 	// source_type is free text (e.g. "facebook-reported", "email"); badge by keyword.
 	const sourceBadge = (source: string) =>
 		source.includes('facebook') ? 'facebook' : source.includes('email') ? 'email' : 'other';
+	// Mock display rule: a row that carries a source URL is shown as facebook.
+	const sourceLabel = (item: { source: string; sourceUrl: string | null }) =>
+		item.sourceUrl ? 'facebook' : item.source;
+
+	// Mock guidance shown per message (randomly by id) until real reasons/tags land.
+	const MOCK_GUIDANCE = [
+		'Mock guidance: preserve a screenshot and the URL of this message before anything else.',
+		'Mock guidance: report the message to the platform and block the sender.',
+		'Mock guidance: review your privacy settings and remove personal details from public profiles.',
+		'Mock guidance: tell a trusted colleague and agree who watches for follow-up messages.',
+		'Mock guidance: if the threat looks credible, contact the police and keep a log of everything.'
+	];
+	const mockGuidanceFor = (id: string) => {
+		let hash = 0;
+		for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+		return MOCK_GUIDANCE[hash % MOCK_GUIDANCE.length];
+	};
 
 	// Recommended actions per reason, grounded in Resources.md (PEN America field manual,
 	// Online Violence Response Hub, Digital First Aid logging guide).
@@ -86,12 +111,15 @@
 	let panel = $state<'summary' | string | null>(null);
 	let showContent = $state(false);
 
-	// Messages come from the Messages API via the server load; the date filter just narrows
-	// the 30-day window the load fetched.
+	// Messages come from the Messages API via the server load; the date filter narrows the
+	// fetched window client-side ('all' shows everything the load returned).
 	let items = $derived(
-		data.messages.filter(
-			(message) => Date.parse(message.timeSent) >= Date.now() - (range === '7d' ? 7 : 30) * DAY_MS
-		)
+		range === 'all'
+			? data.messages
+			: data.messages.filter(
+					(message) =>
+						Date.parse(message.timeSent) >= Date.now() - (range === '7d' ? 7 : 30) * DAY_MS
+				)
 	);
 	// Always sorted by descending severity.
 	let sortedItems = $derived([...items].sort((a, b) => b.score - a.score));
@@ -106,24 +134,33 @@
 	let highCount = $derived(items.filter((item) => item.score >= HIGH_SEVERITY).length);
 	let topItem = $derived(sortedItems[0] ?? null);
 	let rangeLabel = $derived(
-		dateFilters.find((filter) => filter.id === range)?.label.toLowerCase() ?? ''
+		range === 'all'
+			? 'all time'
+			: (dateFilters.find((filter) => filter.id === range)?.label.toLowerCase() ?? '')
 	);
+	let rangePhrase = $derived(range === 'all' ? 'across all messages' : `in the ${rangeLabel}`);
 	let selectedItem = $derived(
 		typeof panel === 'string' ? (items.find((item) => item.id === panel) ?? null) : null
 	);
-	let guidance = $derived(
-		selectedItem
-			? [...new Set(selectedItem.reasons.flatMap((reason) => guidanceByReason[reason] ?? []))]
-			: []
-	);
+	let guidance = $derived.by(() => {
+		if (!selectedItem) return [];
+		const steps = [
+			...new Set(selectedItem.reasons.flatMap((reason) => guidanceByReason[reason] ?? []))
+		];
+		// Until real reasons arrive, fall back to a random mock guidance line per message.
+		return steps.length ? steps : [mockGuidanceFor(selectedItem.id)];
+	});
 	// Summary guidance: the deduplicated actions across everything currently in range.
-	let summaryGuidance = $derived([
-		...new Set(
-			sortedItems.flatMap((item) =>
-				item.reasons.flatMap((reason) => guidanceByReason[reason] ?? [])
+	let summaryGuidance = $derived.by(() => {
+		const steps = [
+			...new Set(
+				sortedItems.flatMap((item) =>
+					item.reasons.flatMap((reason) => guidanceByReason[reason] ?? [])
+				)
 			)
-		)
-	]);
+		];
+		return steps.length ? steps : [mockGuidanceFor(topItem?.id ?? 'summary')];
+	});
 	let colorFor = (value: number) => (value < 2 ? '#16a34a' : value < 3.5 ? '#d97706' : '#dc2626');
 </script>
 
@@ -201,7 +238,8 @@
 			<section class="ai-summary" aria-label="AI summary of the most important findings">
 				<h2>AI summary</h2>
 				<p>
-					In the {rangeLabel}: <strong>{items.length}</strong>
+					{range === 'all' ? 'All time' : `In the ${rangeLabel}`}:
+					<strong>{items.length}</strong>
 					{items.length === 1 ? 'flagged message' : 'flagged messages'}, of which
 					<strong>{highCount} high severity ({HIGH_SEVERITY}+/{severityMax})</strong>.
 				</p>
@@ -283,9 +321,9 @@
 									<td class="row-score" style:color={colorFor(item.score)}>
 										{item.score}/{severityMax}
 									</td>
-									<td class="muted">{formatDate(item.timeSent)}</td>
+									<td class="muted" title={item.timeSent}>{formatDate(item.timeSent)}</td>
 									<td>
-										<span class="badge {sourceBadge(item.source)}">{item.source}</span>
+										<span class="badge {sourceBadge(sourceLabel(item))}">{sourceLabel(item)}</span>
 									</td>
 									<td>
 										{#if item.sourceUrl}
@@ -353,37 +391,31 @@
 						<h2>What to do now</h2>
 						<p class="muted">
 							Summary guidance across the {items.length}
-							{items.length === 1 ? 'flagged message' : 'flagged messages'} in the {rangeLabel}.
+							{items.length === 1 ? 'flagged message' : 'flagged messages'}
+							{rangePhrase}.
 						</p>
-						{#if summaryGuidance.length}
-							<ul>
-								{#each summaryGuidance as step (step)}
-									<li>{step}</li>
-								{/each}
-							</ul>
-						{:else}
-							<p class="muted">No recommended actions yet — reasons are classified soon.</p>
-						{/if}
+						<ul>
+							{#each summaryGuidance as step (step)}
+								<li>{step}</li>
+							{/each}
+						</ul>
 					{:else if selectedItem}
 						{#if showContent}
 							<blockquote class="message-content">{selectedItem.message}</blockquote>
 						{/if}
 						<h2>Guidance</h2>
 						<p class="muted">
-							For the {selectedItem.source} item from {formatDate(selectedItem.timeSent)} — severity {selectedItem.score}/{severityMax}
+							For the {sourceLabel(selectedItem)} item from {formatDate(selectedItem.timeSent)} — severity
+							{selectedItem.score}/{severityMax}
 						</p>
 						{#each selectedItem.reasons as reason (reason)}
 							<p class="guidance-reason"><strong>{reason}</strong></p>
 						{/each}
-						{#if guidance.length}
-							<ul>
-								{#each guidance as step (step)}
-									<li>{step}</li>
-								{/each}
-							</ul>
-						{:else}
-							<p class="muted">No recommended actions yet — reasons are classified soon.</p>
-						{/if}
+						<ul>
+							{#each guidance as step (step)}
+								<li>{step}</li>
+							{/each}
+						</ul>
 					{:else}
 						<p class="muted">
 							Select a row — or get the summary guidance — to see recommended actions.

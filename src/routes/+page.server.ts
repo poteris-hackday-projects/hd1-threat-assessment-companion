@@ -22,10 +22,10 @@ type ApiMessage = {
 	tags: string;
 };
 
-const DAY_MS = 864e5;
-// The API caps pages at 100 rows; follow next_cursor up to a sane bound.
+// Fetch everything (the "All" date filter shows it all); the API caps pages at 100 rows,
+// so follow next_cursor up to a sane bound.
 const MAX_PAGES = 20;
-const LOOKBACK_DAYS = 30;
+const FETCH_FROM = new Date('2000-01-01T00:00:00.000Z');
 
 function toUiMessage(message: ApiMessage): UiMessage {
 	return {
@@ -74,7 +74,7 @@ async function fetchAll(
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
 	const to = new Date();
-	const from = new Date(to.getTime() - LOOKBACK_DAYS * DAY_MS);
+	const from = FETCH_FROM;
 	const params = new URLSearchParams({
 		message_recipient: MESSAGE_RECIPIENT,
 		from: from.toISOString(),
