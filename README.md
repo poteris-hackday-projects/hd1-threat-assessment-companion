@@ -11,9 +11,9 @@ so deployment works with the scoped deploy token.
 
 ## Run the monitoring system locally
 
-Use Node 22.12 or newer and pnpm 10.28.0. Apply the migration to Wrangler's local database, then
-start the Worker in preview mode. The message API uses the D1 binding and has no LLM configuration
-requirement.
+Use Node 22.12 or newer and pnpm 10.28.0. Apply the migrations to Wrangler's local database, then
+start the Worker in preview mode. To classify messages locally, copy the project's OpenRouter key
+into `.env.development.local` as described in [Settings and secrets](#settings-and-secrets).
 
 ```sh
 pnpm install --frozen-lockfile
@@ -80,9 +80,18 @@ millisecond precision. Optional fields are `source_type`, `source_message_id`, `
 HTTP or HTTPS URL), and `message_text`.
 
 The response is `{ "created": true, "message": { ... } }` with HTTP 201 for a new row, and
-`{ "created": false, "message": { ... } }` with HTTP 200 for a replay. The API assigns `severity`
-on the 0–5 scale and returns `1` for all messages in this prototype. `tags` starts as an empty CSV
-string.
+`{ "created": false, "message": { ... } }` with HTTP 200 for a replay. The Worker uses its
+OpenRouter key to score the message body with Jev and select tags with GPT-4.1 Mini. Severity ranges
+from 0 to 5. Nonspecific abuse scores 1. A death or rape threat scores 4, rising to 5 when it states
+when the threat would be carried out. Address details, other personal information, and evidence of
+effort or planning also raise the score.
+[Jev model](https://openrouter.ai/typesafe/jev-1.14) · [GPT-4.1 Mini model](https://openrouter.ai/openai/gpt-4.1-mini)
+
+`tags` is a comma-separated selection from Death threat, Rape threat, Physical threat, Threat timing,
+Address, Names mentioned, Personal information, Surveillance, Repeated, Family or associates,
+Sexual, Hate speech, and Insults. `classified_at` is the UTC completion time. A null value indicates
+a pending classification, including when OpenRouter is temporarily unavailable. A classified
+message can still have severity 1.
 
 Use an upstream `source_message_id` whenever available. The database key combines the recipient,
 source type, and upstream ID. Without an upstream ID, it uses a fingerprint of the recipient,
@@ -90,22 +99,59 @@ source type, sent time, text, and URL. Two records with identical fingerprint in
 Replays return the first stored row and preserve its collection time.
 
 `GET /api/messages` requires `message_recipient`, `from`, and `to`. The range covers sent times
-inclusively. The response contains a `messages` array ordered by sent time and ID. `limit` accepts
-1–100 and defaults to 100. When the response includes a `next_cursor`, pass it as `cursor` with the
-same recipient and date range to get the next page.
+inclusively. The response contains a `messages` array ordered by sent time and ID. Use
+`sort=severity` to rank the highest severity first, with ties ordered by sent time and ID. `limit`
+accepts 1–100 and defaults to 100. When the response includes a `next_cursor`, pass it as `cursor`
+with the same recipient, date range, and sort to get the next page.
 
 ```sh
 curl --get 'http://localhost:8787/api/messages' \
   --data-urlencode 'message_recipient=journalist-1' \
   --data-urlencode 'from=2026-12-04T00:00:00Z' \
-  --data-urlencode 'to=2026-12-04T23:59:59.999Z'
+  --data-urlencode 'to=2026-12-04T23:59:59.999Z' \
+  --data-urlencode 'sort=severity'
+```
+
+The example below shows a `city-of-sanctuary-demo` message awaiting classification. The original
+send time was unavailable, so this record uses the report's publication date.
+
+```json
+{
+	"messages": [
+		{
+			"id": "33c9cbae49fd12c064ec4347b01851b2d89e7b0413d934e9e0944f0935822a07",
+			"message_recipient": "city-of-sanctuary-demo",
+			"time_collected": "2026-12-04T14:56:34.061Z",
+			"time_sent": "2026-09-23T00:00:00.000Z",
+			"source_type": "facebook-reported",
+			"source_url": "https://northeastbylines.co.uk/news/politics/newcastle-council-leader-calls-for-end-to-social-media-abuse/",
+			"source_message_id": "bylines-2026-09-23-facebook-01",
+			"message_text": "off back to Ireland",
+			"severity": 1,
+			"tags": "",
+			"classified_at": null
+		}
+	]
+}
+```
+
+### Classify existing messages
+
+`POST /api/messages/backfill` uses the Worker's OpenRouter key to classify up to five existing
+severity-1 rows that are still pending. The response includes `attempted`, `classified`, `failed`,
+and `remaining` counts. Repeat until `remaining` reaches zero. If a batch reports model failures,
+resolve the upstream issue and allow 30 seconds before retrying those rows.
+
+```sh
+curl --fail-with-body -X POST -H 'Content-Type: application/json' \
+  'http://localhost:8787/api/messages/backfill'
 ```
 
 ### Apply the production database migration
 
-Before using the deployed API, apply the migration to the existing production D1 database from a
-Cloudflare account with write access to it. The template's GitHub workflow deploys the Worker.
-The D1 migration uses separate database access.
+The Worker can initialize the message and classification tables using its existing D1 binding.
+To apply the migrations ahead of deployment, run Wrangler from a Cloudflare account with write
+access to the production database. The template's GitHub workflow deploys the Worker.
 [Cloudflare D1 migration commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply)
 
 ```sh
