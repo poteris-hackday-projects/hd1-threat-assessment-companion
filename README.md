@@ -334,6 +334,10 @@ Add a page by adding a folder under `src/routes/` with a `+page.svelte` in it. C
 Apps on hack day hosting may be taken down after the event, and the project's LLM key stops
 working. To keep going, fork this repository to your own account.
 
+## Content
+
+[Slides](https://claude.ai/artifact/KcqVBFHUBXyUcM2c7ZvRtW#slide-3dd33bdac6c2)
+
 ## Licence
 
 GNU Affero General Public License v3.0 or later (AGPL-3.0): anyone, charities included, can use
