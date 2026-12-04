@@ -65,6 +65,8 @@ export interface Assessment {
 	reasons: string[];
 	/** The exact model build that answered. */
 	model: string;
+	/** What the Jev call cost in US dollars, as OpenRouter reports it; null if it didn't. */
+	cost: number | null;
 }
 
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/;
@@ -164,6 +166,7 @@ export async function assessThreat(
 		markers,
 		probabilities,
 		reasons,
-		model: response.model ?? model
+		model: response.model ?? model,
+		cost: typeof response.usage?.cost === 'number' ? response.usage.cost : null
 	};
 }

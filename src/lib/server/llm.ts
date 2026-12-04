@@ -60,6 +60,8 @@ export interface SystemOneResponse {
 	/** The exact build that answered, e.g. typesafe/jev-1.14-20261014. */
 	model: string;
 	answers: Record<string, SystemOneAnswer>;
+	/** `cost` (US dollars) is added by OpenRouter; TypeSafe's own API reports tokens only. */
+	usage?: { input_tokens: number; output_tokens: number; cost?: number };
 }
 
 export async function systemOne(request: SystemOneRequest): Promise<SystemOneResponse> {

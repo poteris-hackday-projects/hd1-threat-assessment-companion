@@ -80,6 +80,10 @@ const systemOne: SystemOne = async (request) => {
 	return res.json();
 };
 
+function formatCost(cost: number | null): string {
+	return cost === null ? 'not reported' : `$${cost.toFixed(6)}`;
+}
+
 function formatProbabilities(probabilities: Record<string, number>): string {
 	return Object.entries(probabilities)
 		.map(([marker, p]) => `${marker} ${p.toFixed(2)}`)
@@ -142,11 +146,20 @@ async function runSamples() {
 		console.log(`${mark} ${result.sample}. ${who}: expected ${expected}, got ${a.level}`);
 		console.log(`     ${a.reasons.join('; ')}`);
 		console.log(`     ${formatProbabilities(a.probabilities)}`);
+		console.log(`     cost ${formatCost(a.cost)}`);
 	}
 	const matched = results.filter((r) => r.matched).length;
 	const answeredBy = [...new Set(results.map((r) => r.model))].join(', ');
-	if (options.json) printJson({ model: answeredBy, matched, total: results.length, results });
-	else console.log(`\n${matched} of ${results.length} matched (model: ${answeredBy})`);
+	// Null if OpenRouter left the cost out of any response, rather than a total that's too low.
+	const totalCost = results.some((r) => r.cost === null)
+		? null
+		: results.reduce((sum, r) => sum + (r.cost ?? 0), 0);
+	if (options.json) {
+		printJson({ model: answeredBy, matched, total: results.length, total_cost: totalCost, results });
+	} else {
+		console.log(`\n${matched} of ${results.length} matched (model: ${answeredBy})`);
+		console.log(`total cost ${formatCost(totalCost)}`);
+	}
 }
 
 async function runStdin() {
@@ -164,6 +177,7 @@ async function runStdin() {
 	console.log(`identified : ${a.identifiable}`);
 	console.log(`markers    : ${formatProbabilities(a.probabilities)}`);
 	console.log(`model      : ${a.model}`);
+	console.log(`cost       : ${formatCost(a.cost)}`);
 }
 
 if (options.help) {
