@@ -158,6 +158,75 @@ access to the production database. The template's GitHub workflow deploys the Wo
 pnpm exec wrangler d1 migrations apply hd1-threat-assessment-companion --remote
 ```
 
+## Classify a message from the command line
+
+Two command-line classifiers rate one message on the 1–5 threat levels annotated in
+`sample-abuse.md`. They are separate from the Worker's classifier described above
+(`src/lib/server/classify-message.ts`, severity 0–5 plus tags), which is the one `POST /api/messages`
+uses.
+
+### Jev threat assessment
+
+`scripts/assess.ts` runs `src/lib/server/threat.ts` in three steps:
+
+1. Code reads the sender from an `Email:` or `From:` line and checks whether the name appears in the
+   email address.
+2. One request to TypeSafe's Jev, through OpenRouter's System One endpoint, asks seven yes/no
+   questions and returns a probability for each. The questions cover a vague threat, mention of
+   violence, surveillance, a specific threat, personal details, a threat to kill, and whether the
+   sender's name looks like a real person's. A marker counts when its probability is 0.5 or more.
+3. Fixed rules turn the markers into a level.
+
+Jev is pinned to the build `typesafe/jev-1.14-20261014`, so results don't change when TypeSafe
+releases a new version. The script needs Node 22.12 or newer and the OpenRouter key in
+`.env.development.local` (see [Settings and secrets](#settings-and-secrets)), but not
+`pnpm install`.
+
+```sh
+scripts/assess.ts < message.txt          # one message
+scripts/assess.ts --samples              # every message in sample-abuse.md, compared with its level
+scripts/assess.ts --json < message.txt   # JSON instead of text
+```
+
+A message can start with the sender's details, as in `sample-abuse.md`:
+
+```text
+Email: Harold Devon [harrydevon@gmail.co.uk]
+
+...the message text...
+```
+
+The output gives the level, the reasons, the sender, the probability for each marker, the Jev
+build that answered, and the cost (about $0.000025 a message). `--model <id>` tries another System
+One model. `pnpm -s assess` also works. Without `-s`, pnpm prints a header that breaks `--json`
+output in a pipe.
+
+It rates all five messages in `sample-abuse.md` at their annotated levels. The rules were written
+from those same five messages, though, and none of them is level 3, so the level-3 rule is a guess.
+Test it on new annotated messages before relying on it.
+
+### Laya classifier
+
+`laya_classify_stdin.py` sends a message to a Laya model on a separate server, through an SSH
+tunnel to port 8000, and asks it to choose one of the five levels. `laya_classify_example.py` is
+the original example, with fixed text and labels. Both scripts use only Python's standard library
+and never load the model on your machine.
+
+```sh
+ssh -L 8000:localhost:8000 <laya-server>       # in another terminal
+python3 laya_classify_stdin.py < message.txt
+```
+
+Replace `<laya-server>` with the SSH host of a server running the Laya API; ask the team for
+access. Set `LAYA_URL` to reach a server some other way. The server must provide `POST /laya/classify`, which takes
+`text`, `instructions` and `labels`. `requirements.txt` installs the `laya` Python package, which
+you need only to run Laya on your own machine. It also needs PyTorch, which `requirements.txt`
+doesn't list.
+
+Laya couldn't tell the threat levels apart in testing. Its probabilities were close to even, it
+never chose level 4, and it rated the knife threat in `sample-abuse.md` as level 3. Use the Jev
+assessment instead.
+
 ## Run the template page on your laptop
 
 You need Node 22.12 or newer and pnpm (`npm i -g pnpm`).
@@ -247,7 +316,12 @@ services, its deploys are paused until an organiser unpauses them.
 | ------------------------------ | ---------------------------------------------------------------------------------- |
 | `src/routes/+page.svelte`      | The page                                                                           |
 | `src/routes/+page.server.ts`   | The form action that calls the LLM, and its prompt                                 |
-| `src/lib/server/llm.ts`        | The OpenRouter call (server-only, so the key never reaches the browser)            |
+| `src/lib/server/llm.ts`        | The OpenRouter calls, chat and System One (Jev); server-only, so the key never reaches the browser |
+| `src/lib/server/classify-message.ts` | The Worker's classifier: severity 0–5 and tags for each message the API stores |
+| `src/lib/server/threat.ts`     | The Jev threat assessment: 1–5 levels from `sample-abuse.md`, command line only    |
+| `scripts/assess.ts`            | Runs the Jev threat assessment from the command line                               |
+| `laya_classify_stdin.py`       | Asks a Laya model on another server to pick a threat level (reads stdin)           |
+| `laya_classify_example.py`     | The original Laya example, with fixed text and labels                              |
 | `src/env.ts`                   | Environment variables the app reads                                                |
 | `.env.development`             | Settings for your laptop (secrets go in `.env.development.local`, never committed) |
 | `.github/workflows/deploy.yml` | Build and deploy on every push to `main`                                           |

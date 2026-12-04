@@ -3,10 +3,10 @@
 give Laya the text and the list of possible classifications, get back the
 chosen label, per-label probabilities, and a confidence.
 
-The model runs on mariposa, not here: this script only makes an HTTP call to
+The model runs on a separate Laya server, not here: this script only makes an HTTP call to
 its /laya/classify endpoint through an SSH port forward. Start the tunnel first:
 
-    ssh -L 8000:localhost:8000 mariposa
+    ssh -L 8000:localhost:8000 <laya-server>    # the SSH host of the server running Laya
 
 Run:  uvenv/bin/python laya_classify_example.py    (or ./laya_classify_example.py)
 Override the server with LAYA_URL=http://host:port if needed.
@@ -37,7 +37,7 @@ request = {
     },
 }
 
-# 3. Ask the server on mariposa.
+# 3. Ask the Laya server.
 req = urllib.request.Request(
     f"{LAYA_URL}/laya/classify",
     data=json.dumps(request).encode("utf-8"),
