@@ -1,16 +1,118 @@
-# Charity Tools Hack Day starter
+# Journalist Abuse Monitoring
 
-Your project's app, made from the hack day template: [SvelteKit](https://svelte.dev/docs/kit) on
-[Cloudflare Workers](https://developers.cloudflare.com/workers/), with one working LLM call
-through [OpenRouter](https://openrouter.ai). Every push to `main` deploys it, and it's live at
-`https://<this-repo-name>.poteris.dev` (the hack day app shows the exact address on your project
-page). Keep `workers_dev` set to `false` in `wrangler.jsonc`: your repo's deploy token can only
-touch this app's Worker.
+Journalists run collectors on their own machines. The collectors send messages to a central JSON
+API backed by the journal's Cloudflare D1 database. The proof of concept uses the hack day
+[SvelteKit](https://svelte.dev/docs/kit) and [Cloudflare Workers](https://developers.cloudflare.com/workers/)
+template. The example page is still available at `/`.
 
-The example page rewrites text in plain English. Replace it with whatever your charity partner
-needs. Not writing code? A form, a spreadsheet or a good prompt can be the right answer too.
+Every push to `main` deploys the Worker at `https://<this-repo-name>.poteris.dev`. The hack day app
+shows the exact address on your project page. Keep `workers_dev` set to `false` in `wrangler.jsonc`
+so deployment works with the scoped deploy token.
 
-## Run it on your laptop
+## Run the monitoring system locally
+
+Use Node 22.12 or newer and pnpm 10.28.0. Apply the migration to Wrangler's local database, then
+start the Worker in preview mode. The message API uses the D1 binding and has no LLM configuration
+requirement.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec wrangler d1 migrations apply hd1-threat-assessment-companion --local
+pnpm preview
+```
+
+Both collectors use `http://localhost:8787` by default. Set `API_BASE_URL` to the deployed Worker
+origin when using the central database. The prototype API has no authentication.
+
+### File collector
+
+The file collector reads a JSON array or a `.jsonl` or `.ndjson` file with one message object per
+line. It supplies the current UTC time when `time_collected` is omitted. Save the following to
+`messages.json` and run `node collectors/file.mjs messages.json` in a separate terminal.
+
+```json
+[
+	{
+		"message_recipient": "journalist-1",
+		"time_sent": "2026-12-04T12:00:00Z",
+		"source_type": "email",
+		"source_message_id": "sample-1",
+		"message_text": "Synthetic message for a local test."
+	}
+]
+```
+
+Run the command again to verify that the API acknowledges the replay without creating another row.
+If a run fails halfway through, replay the file after fixing the error.
+
+### Facebook Page collector
+
+The Facebook collector polls the Graph API for public posts that tag a Facebook Page managed by the
+journalist. Use a Page access token requested by someone with the `CREATE_CONTENT`, `MANAGE`, or
+`MODERATE` task on the Page. Meta lists `pages_read_user_content` and `pages_show_list` as required
+permissions. The app may also need the Page Public Content Access feature.
+[Meta Page Tagged endpoint](https://developers.facebook.com/docs/graph-api/reference/page/tagged)
+
+Create an ignored `.env.facebook.local` file on the collector machine with the following settings.
+Use the same `MESSAGE_RECIPIENT` when querying messages for this journalist.
+
+```dotenv
+FACEBOOK_PAGE_ID=your_numeric_page_id
+FACEBOOK_PAGE_ACCESS_TOKEN=your_page_access_token
+MESSAGE_RECIPIENT=journalist-1
+API_BASE_URL=http://localhost:8787
+```
+
+```sh
+node --env-file=.env.facebook.local collectors/facebook.mjs --once
+```
+
+Omit `--once` to keep polling. Set `FACEBOOK_POLL_INTERVAL_SECONDS` to change the 60-second polling
+interval or `FACEBOOK_GRAPH_VERSION` to override the default `v26.0`. Each poll follows Graph API
+pagination. The collector uses Facebook post IDs so the API can safely acknowledge replays after a
+restart.
+
+### Message API
+
+`POST /api/messages` accepts a single JSON object. `message_recipient`, `time_sent`, and
+`time_collected` are required. Timestamps must include a timezone and are stored as UTC with
+millisecond precision. Optional fields are `source_type`, `source_message_id`, `source_url` (an
+HTTP or HTTPS URL), and `message_text`.
+
+The response is `{ "created": true, "message": { ... } }` with HTTP 201 for a new row, and
+`{ "created": false, "message": { ... } }` with HTTP 200 for a replay. The API assigns `severity`
+on the 0–5 scale and returns `1` for all messages in this prototype. `tags` starts as an empty CSV
+string.
+
+Use an upstream `source_message_id` whenever available. The database key combines the recipient,
+source type, and upstream ID. Without an upstream ID, it uses a fingerprint of the recipient,
+source type, sent time, text, and URL. Two records with identical fingerprint inputs share a key.
+Replays return the first stored row and preserve its collection time.
+
+`GET /api/messages` requires `message_recipient`, `from`, and `to`. The range covers sent times
+inclusively. The response contains a `messages` array ordered by sent time and ID. `limit` accepts
+1–100 and defaults to 100. When the response includes a `next_cursor`, pass it as `cursor` with the
+same recipient and date range to get the next page.
+
+```sh
+curl --get 'http://localhost:8787/api/messages' \
+  --data-urlencode 'message_recipient=journalist-1' \
+  --data-urlencode 'from=2026-12-04T00:00:00Z' \
+  --data-urlencode 'to=2026-12-04T23:59:59.999Z'
+```
+
+### Apply the production database migration
+
+Before using the deployed API, apply the migration to the existing production D1 database from a
+Cloudflare account with write access to it. The template's GitHub workflow deploys the Worker.
+The D1 migration uses separate database access.
+[Cloudflare D1 migration commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply)
+
+```sh
+pnpm exec wrangler d1 migrations apply hd1-threat-assessment-companion --remote
+```
+
+## Run the template page on your laptop
 
 You need Node 22.12 or newer and pnpm (`npm i -g pnpm`).
 
@@ -72,8 +174,9 @@ for those.
 ## Your app's database, files and email
 
 When the hack day app made this repo, it gave your app its own Cloudflare resources, named after
-the repo, and wrote them into `wrangler.jsonc`. Keep the binding names; your code reaches them
-through `platform.env` (in SvelteKit, `event.platform.env`):
+the repo, and wrote them into `wrangler.jsonc`. Keep the binding names. In SvelteKit 3 server code,
+import `env` from `cloudflare:workers` to access the bindings.
+[SvelteKit 3 Cloudflare adapter documentation](https://svelte.dev/docs/kit/migrating-to-sveltekit-3#Adapters-adapter-cloudflare)
 
 | Binding  | What                                                                                                                                                  |
 | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
