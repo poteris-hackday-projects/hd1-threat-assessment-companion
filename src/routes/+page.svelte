@@ -1,6 +1,6 @@
 <script lang="ts">
 	type View = 'dashboard' | 'monitoring' | 'guidance' | 'setup';
-
+	import Monitoring from '#lib/components/Monitoring.svelte';
 	let active = $state<View>('dashboard');
 
 	const navItems: { id: View; label: string }[] = [
@@ -86,8 +86,10 @@
 					{/each}
 				</ul>
 			</section>
+		{:else if active === 'monitoring'}
+			<Monitoring />
 		{:else}
-			<h1>{active === 'monitoring' ? 'Monitoring' : 'Guidance'}</h1>
+			<h1>Guidance</h1>
 			<p class="muted">Nothing here yet — this section is under construction.</p>
 		{/if}
 	</main>
