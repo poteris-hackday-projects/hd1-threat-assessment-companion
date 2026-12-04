@@ -44,7 +44,8 @@
 		score: number;
 		date: string;
 		source: Source;
-		reason: string;
+		reasons: string[];
+		message: string;
 	};
 
 	const daysAgo = (n: number) =>
@@ -54,22 +55,39 @@
 			year: 'numeric'
 		});
 
-	// Placeholder flagged items until they are stored in DB.
-	const overview: Record<DateRange, { score: number; items: FlaggedItem[] }> = {
+	// Placeholder flagged items until they are stored in DB; message bodies stay hidden
+	// unless the user opts in via the "show message content" checkbox.
+	const PLACEHOLDER_MESSAGE = '[Flagged message content — placeholder until stored in DB]';
+	const item = (
+		id: string,
+		score: number,
+		days: number,
+		source: Source,
+		reasons: string[]
+	): FlaggedItem => ({
+		id,
+		score,
+		date: daysAgo(days),
+		source,
+		reasons,
+		message: PLACEHOLDER_MESSAGE
+	});
+
+	const overview: Record<DateRange, { items: FlaggedItem[] }> = {
 		'7d': {
-			score: 3.2,
 			items: [
-				{ id: 'm1', score: 3.2, date: daysAgo(1), source: 'facebook', reason: REASON_PLAN },
-				{ id: 'm2', score: 2.7, date: daysAgo(3), source: 'email', reason: REASON_SEXUAL },
-				{ id: 'm3', score: 1.8, date: daysAgo(6), source: 'facebook', reason: REASON_CONDUCT }
+				item('m1', 4.2, 1, 'facebook', [REASON_PLAN]),
+				item('m2', 3.2, 2, 'email', [REASON_SEXUAL, REASON_PLAN]),
+				item('m3', 2.7, 4, 'facebook', [REASON_CONDUCT, REASON_ESCALATION]),
+				item('m4', 1.8, 6, 'email', [REASON_ESCALATION])
 			]
 		},
 		month: {
-			score: 2.6,
 			items: [
-				{ id: 'm4', score: 2.6, date: daysAgo(9), source: 'email', reason: REASON_ESCALATION },
-				{ id: 'm5', score: 2.2, date: daysAgo(18), source: 'facebook', reason: REASON_CONDUCT },
-				{ id: 'm6', score: 1.5, date: daysAgo(26), source: 'email', reason: REASON_SEXUAL }
+				item('m5', 3.6, 9, 'email', [REASON_ESCALATION, REASON_PLAN]),
+				item('m6', 2.6, 14, 'facebook', [REASON_CONDUCT]),
+				item('m7', 2.2, 21, 'email', [REASON_SEXUAL, REASON_CONDUCT]),
+				item('m8', 1.5, 27, 'facebook', [REASON_CONDUCT])
 			]
 		}
 	};
@@ -106,14 +124,48 @@
 		]
 	};
 
-	let score = $derived(overview[range].score);
+	type SeverityFilter = 'all' | 'high' | 'medium' | 'low';
+
+	const HIGH_SEVERITY = 4;
+
+	let severityFilter = $state<SeverityFilter>('all');
+	// null = panel closed; 'summary' = the AI summary guidance; otherwise a flagged item id.
+	let panel = $state<'summary' | string | null>(null);
+	let showContent = $state(false);
+
 	let items = $derived(overview[range].items);
-	let selectedId = $state<string | null>(null);
-	let selected = $derived(items.find((item) => item.id === selectedId) ?? items[0]);
-	let guidance = $derived(selected ? (guidanceByReason[selected.reason] ?? []) : []);
-	let fill = $derived((segment: number) => Math.max(0, Math.min(1, score - segment)) * 100);
+	// Always sorted by descending severity.
+	let sortedItems = $derived([...items].sort((a, b) => b.score - a.score));
+	let filteredItems = $derived(
+		sortedItems.filter((item) => {
+			if (severityFilter === 'high') return item.score >= HIGH_SEVERITY;
+			if (severityFilter === 'medium') return item.score >= 2 && item.score < HIGH_SEVERITY;
+			if (severityFilter === 'low') return item.score < 2;
+			return true;
+		})
+	);
+	let highCount = $derived(items.filter((item) => item.score >= HIGH_SEVERITY).length);
+	let topItem = $derived(sortedItems[0] ?? null);
+	let rangeLabel = $derived(
+		dateFilters.find((filter) => filter.id === range)?.label.toLowerCase() ?? ''
+	);
+	let selectedItem = $derived(
+		typeof panel === 'string' ? (items.find((item) => item.id === panel) ?? null) : null
+	);
+	let guidance = $derived(
+		selectedItem
+			? [...new Set(selectedItem.reasons.flatMap((reason) => guidanceByReason[reason] ?? []))]
+			: []
+	);
+	// Summary guidance: the deduplicated actions across everything currently in range.
+	let summaryGuidance = $derived([
+		...new Set(
+			sortedItems.flatMap((item) =>
+				item.reasons.flatMap((reason) => guidanceByReason[reason] ?? [])
+			)
+		)
+	]);
 	let colorFor = (value: number) => (value < 2 ? '#16a34a' : value < 3.5 ? '#d97706' : '#dc2626');
-	let severityColor = $derived(colorFor(score));
 </script>
 
 <svelte:head><title>Charity Monitor — Dashboard</title></svelte:head>
@@ -182,82 +234,155 @@
 			</section>
 		{:else if active === 'monitoring'}
 			<h1>Monitoring</h1>
-			<p class="muted">
-				A quick overview of the current threat level across your monitored channels.
-			</p>
+			<p class="muted">Flagged mentions and emails across your monitored channels.</p>
 
-			<section class="threat-overview" aria-label="Current threat level">
-				<div class="threat-score">
-					<h2>Current severity score</h2>
-					<p class="score">
-						<strong>{score.toFixed(1)}</strong><span class="muted">/{severityMax}</span>
+			<section class="ai-summary" aria-label="AI summary of the most important findings">
+				<h2>AI summary</h2>
+				<p>
+					In the {rangeLabel}: <strong>{items.length}</strong>
+					{items.length === 1 ? 'flagged message' : 'flagged messages'}, of which
+					<strong>{highCount} high severity ({HIGH_SEVERITY}+/{severityMax})</strong>.
+				</p>
+				{#if topItem}
+					<p>
+						Most urgent: <strong>{topItem.reasons.join(' · ')}</strong> ({topItem.source},
+						{topItem.score.toFixed(1)}/{severityMax}, {topItem.date}).
 					</p>
-				</div>
-				<div
-					class="meter"
-					role="img"
-					aria-label="Severity score {score.toFixed(1)} out of {severityMax}"
+				{/if}
+				<button
+					type="button"
+					class="summary-btn"
+					class:active={panel === 'summary'}
+					aria-pressed={panel === 'summary'}
+					onclick={() => (panel = 'summary')}
 				>
-					{#each Array.from({ length: severityMax }) as _, i (i)}
-						<span class="bar">
-							<span class="fill" style:width="{fill(i)}%" style:background-color={severityColor}
-							></span>
-						</span>
-					{/each}
-				</div>
-
-				<div class="date-filter" role="group" aria-label="Date range">
-					{#each dateFilters as filter (filter.id)}
-						<button
-							type="button"
-							class:active={range === filter.id}
-							aria-pressed={range === filter.id}
-							onclick={() => (range = filter.id)}
-						>
-							{filter.label}
-						</button>
-					{/each}
-				</div>
+					Get summary guidance — what to do now
+				</button>
 			</section>
 
 			<div class="monitoring-grid">
-				<div class="tiles" aria-label="Flagged items">
-					{#each items as item (item.id)}
-						<button
-							type="button"
-							class="tile"
-							class:active={selected?.id === item.id}
-							aria-pressed={selected?.id === item.id}
-							onclick={() => (selectedId = item.id)}
-						>
-							<span class="tile-top">
-								<span class="tile-score" style:color={colorFor(item.score)}>
-									{item.score.toFixed(1)}/{severityMax}
-								</span>
-								<span class="tile-date muted">{item.date}</span>
-								<span class="badge {item.source}">{item.source}</span>
-							</span>
-							<span class="tile-reason">{item.reason}</span>
-						</button>
-					{/each}
-				</div>
+				<section class="table-section" aria-label="Flagged messages">
+					<div class="table-header">
+						<h2>Messages</h2>
+						<label class="content-toggle">
+							<input type="checkbox" bind:checked={showContent} />
+							Show message content
+						</label>
+					</div>
+					<div class="table-toolbar">
+						<div class="date-filter" role="group" aria-label="Date range">
+							{#each dateFilters as filter (filter.id)}
+								<button
+									type="button"
+									class:active={range === filter.id}
+									aria-pressed={range === filter.id}
+									onclick={() => (range = filter.id)}
+								>
+									{filter.label}
+								</button>
+							{/each}
+						</div>
+						<label class="severity-filter">
+							Severity
+							<select bind:value={severityFilter}>
+								<option value="all">All</option>
+								<option value="high">High ({HIGH_SEVERITY}–{severityMax})</option>
+								<option value="medium">Medium (2–{HIGH_SEVERITY - 1}.9)</option>
+								<option value="low">Low (under 2)</option>
+							</select>
+						</label>
+					</div>
 
-				<aside class="guidance-panel" aria-label="Guidance for the selected item">
-					{#if selected}
+					<table>
+						<thead>
+							<tr>
+								<th>Score</th>
+								<th>Date</th>
+								<th>Source</th>
+								<th>Reasons</th>
+							</tr>
+						</thead>
+						<tbody>
+							{#each filteredItems as item (item.id)}
+								<tr
+									class:active={panel === item.id}
+									aria-selected={panel === item.id}
+									tabindex="0"
+									onclick={() => (panel = item.id)}
+									onkeydown={(e) => {
+										if (e.key === 'Enter' || e.key === ' ') {
+											e.preventDefault();
+											panel = item.id;
+										}
+									}}
+								>
+									<td class="row-score" style:color={colorFor(item.score)}>
+										{item.score.toFixed(1)}/{severityMax}
+									</td>
+									<td class="muted">{item.date}</td>
+									<td><span class="badge {item.source}">{item.source}</span></td>
+									<td>
+										<ul class="reason-list">
+											{#each item.reasons as reason (reason)}
+												<li>{reason}</li>
+											{/each}
+										</ul>
+									</td>
+								</tr>
+							{:else}
+								<tr><td colspan="4" class="muted">No flagged messages match these filters.</td></tr>
+							{/each}
+						</tbody>
+					</table>
+				</section>
+
+				<aside
+					class="guidance-panel"
+					class:open={panel !== null}
+					aria-label="Guidance panel"
+					aria-hidden={panel === null}
+				>
+					<button
+						type="button"
+						class="panel-close"
+						aria-label="Close guidance panel"
+						onclick={() => (panel = null)}
+					>
+						×
+					</button>
+					{#if panel === 'summary'}
+						<h2>What to do now</h2>
+						<p class="muted">
+							Summary guidance across the {items.length}
+							{items.length === 1 ? 'flagged message' : 'flagged messages'} in the {rangeLabel}.
+						</p>
+						<ul>
+							{#each summaryGuidance as step (step)}
+								<li>{step}</li>
+							{/each}
+						</ul>
+					{:else if selectedItem}
+						{#if showContent}
+							<blockquote class="message-content">{selectedItem.message}</blockquote>
+						{/if}
 						<h2>Guidance</h2>
 						<p class="muted">
-							For the {selected.source} item from {selected.date} — severity {selected.score.toFixed(
+							For the {selectedItem.source} item from {selectedItem.date} — severity {selectedItem.score.toFixed(
 								1
 							)}/{severityMax}
 						</p>
-						<p class="guidance-reason"><strong>{selected.reason}</strong></p>
+						{#each selectedItem.reasons as reason (reason)}
+							<p class="guidance-reason"><strong>{reason}</strong></p>
+						{/each}
 						<ul>
 							{#each guidance as step (step)}
 								<li>{step}</li>
 							{/each}
 						</ul>
 					{:else}
-						<p class="muted">Select a tile to see recommended actions.</p>
+						<p class="muted">
+							Select a row — or get the summary guidance — to see recommended actions.
+						</p>
 					{/if}
 				</aside>
 			</div>
@@ -358,49 +483,71 @@
 	.severity-bars span.filled {
 		background: #d97706;
 	}
-	.threat-overview {
+	.ai-summary {
 		margin-top: 1.5rem;
 		padding: 1.25rem 1.5rem;
 		border: 1px solid #e2e2e2;
 		border-radius: 0.5rem;
-		max-width: 36rem;
+		max-width: 42rem;
 	}
-	.threat-score {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 1rem;
-	}
-	.threat-score h2 {
-		margin: 0;
+	.ai-summary h2 {
+		margin: 0 0 0.5rem;
 		font-size: 1.05rem;
 	}
-	.score {
-		margin: 0;
-		font-size: 1.4rem;
+	.ai-summary p {
+		margin: 0 0 0.5rem;
 	}
-	.meter {
+	.summary-btn {
+		font: inherit;
+		font-size: 0.9rem;
+		margin-top: 0.5rem;
+		padding: 0.4rem 1rem;
+		border: 1px solid #1a1a1a;
+		border-radius: 999px;
+		background: #fff;
+		cursor: pointer;
+	}
+	.summary-btn:hover {
+		background: #f5f5f5;
+	}
+	.summary-btn.active {
+		background: #1a1a1a;
+		color: #fff;
+		font-weight: 600;
+	}
+	.monitoring-grid {
+		position: relative;
+		margin-top: 1.5rem;
+	}
+	.table-header {
 		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-bottom: 0.75rem;
+	}
+	.table-header h2 {
+		margin: 0;
+		font-size: 1.1rem;
+	}
+	.content-toggle {
+		display: flex;
+		align-items: center;
 		gap: 0.4rem;
-		margin: 0.75rem 0 1.25rem;
+		font-size: 0.85rem;
+		color: #666;
+		cursor: pointer;
 	}
-	.meter .bar {
-		height: 0.7rem;
-		flex: 1;
-		border-radius: 0.35rem;
-		background: #e2e2e2;
-		overflow: hidden;
-	}
-	.meter .fill {
-		display: block;
-		height: 100%;
-		border-radius: 0.35rem;
-		transition: width 0.3s ease;
+	.table-toolbar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-bottom: 0.75rem;
 	}
 	.date-filter {
 		display: flex;
 		gap: 0.5rem;
-		margin-bottom: 1.25rem;
 	}
 	.date-filter button {
 		font: inherit;
@@ -420,53 +567,68 @@
 		color: #fff;
 		font-weight: 600;
 	}
-	.monitoring-grid {
-		display: grid;
-		grid-template-columns: 1.3fr 2fr;
-		gap: 1.5rem;
-		margin-top: 1.5rem;
-		align-items: start;
-	}
-	.tiles {
-		display: flex;
-		flex-direction: column;
-		gap: 0.75rem;
-	}
-	.tile {
-		display: grid;
-		gap: 0.35rem;
-		text-align: left;
-		font: inherit;
-		color: inherit;
-		background: #fff;
-		border: 1px solid #e2e2e2;
-		border-radius: 0.5rem;
-		padding: 0.75rem 1rem;
-		cursor: pointer;
-	}
-	.tile:hover {
-		border-color: #bbb;
-		background: #fafafa;
-	}
-	.tile.active {
-		border-color: #1a1a1a;
-		box-shadow: 0 0 0 1px #1a1a1a;
-	}
-	.tile-top {
+	.severity-filter {
 		display: flex;
 		align-items: center;
-		gap: 0.6rem;
-	}
-	.tile-score {
-		font-weight: 700;
-		font-size: 1.05rem;
-	}
-	.tile-date {
+		gap: 0.5rem;
 		font-size: 0.85rem;
+		color: #666;
 	}
-	.tile-top .badge {
-		margin-left: auto;
-		text-transform: capitalize;
+	.severity-filter select {
+		font: inherit;
+		padding: 0.3rem 0.5rem;
+		border: 1px solid #ccc;
+		border-radius: 0.4rem;
+		background: #fff;
+	}
+	.table-section table {
+		width: 100%;
+		border-collapse: collapse;
+		border: 1px solid #e2e2e2;
+		border-radius: 0.5rem;
+		overflow: hidden;
+	}
+	.table-section th,
+	.table-section td {
+		text-align: left;
+		padding: 0.6rem 0.75rem;
+		border-bottom: 1px solid #eee;
+		font-size: 0.92rem;
+		vertical-align: top;
+	}
+	.table-section thead th {
+		background: #fafafa;
+		font-size: 0.8rem;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: #666;
+	}
+	.table-section tbody tr {
+		cursor: pointer;
+	}
+	.table-section tbody tr:hover {
+		background: #fafafa;
+	}
+	.table-section tbody tr.active {
+		background: #f0f0f0;
+		box-shadow: inset 3px 0 0 #1a1a1a;
+	}
+	.table-section tbody tr:last-child td {
+		border-bottom: none;
+	}
+	.row-score {
+		font-weight: 700;
+		white-space: nowrap;
+	}
+	.reason-list {
+		margin: 0;
+		padding-left: 1.1rem;
+	}
+	.reason-list li {
+		margin-bottom: 0.15rem;
+	}
+	.reason-list li:last-child {
+		margin-bottom: 0;
 	}
 	.badge.facebook {
 		background: #e8f0fe;
@@ -476,17 +638,63 @@
 		background: #f3e8fd;
 		color: #7c3aed;
 	}
-	.tile-reason {
-		font-size: 0.95rem;
+	.table-section .badge {
+		text-transform: capitalize;
 	}
 	.guidance-panel {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 10;
+		width: min(62%, 34rem);
 		border: 1px solid #e2e2e2;
 		border-radius: 0.5rem;
 		background: #fafafa;
+		box-shadow: -0.5rem 0 1.5rem rgba(0, 0, 0, 0.1);
 		padding: 1.25rem 1.5rem;
+		overflow-y: auto;
+		transform: translateX(110%);
+		visibility: hidden;
+		transition:
+			transform 0.3s ease,
+			visibility 0s linear 0.3s;
+	}
+	.guidance-panel.open {
+		transform: translateX(0);
+		visibility: visible;
+		transition: transform 0.3s ease;
+	}
+	.panel-close {
+		position: absolute;
+		top: 0.6rem;
+		right: 0.75rem;
+		font: inherit;
+		font-size: 1.2rem;
+		line-height: 1;
+		padding: 0.25rem 0.55rem;
+		border: none;
+		border-radius: 0.4rem;
+		background: transparent;
+		cursor: pointer;
+		color: #666;
+	}
+	.panel-close:hover {
+		background: #ececec;
+		color: #1a1a1a;
+	}
+	.message-content {
+		margin: 0 0 1rem;
+		padding: 0.75rem 1rem;
+		border-left: 3px solid #d97706;
+		border-radius: 0 0.4rem 0.4rem 0;
+		background: #fff;
+		font-size: 0.92rem;
+		white-space: pre-wrap;
 	}
 	.guidance-panel h2 {
 		margin-top: 0;
+		padding-right: 2rem;
 	}
 	.guidance-panel ul {
 		margin: 0.5rem 0 0;
