@@ -1,5 +1,5 @@
 <script lang="ts">
-    import messages from '#lib/mocks/messages.json';
+    import messages from '#lib/mock/messages.json';
 
     type Message = (typeof messages)[number];
 
