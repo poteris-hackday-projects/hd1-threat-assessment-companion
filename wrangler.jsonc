@@ -24,7 +24,9 @@
 		}
 	],
 	"r2_buckets": [{ "binding": "BUCKET", "bucket_name": "hd1-threat-assessment-companion" }],
-	"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["hd1-threat-assessment-companion@poteris.dev"] }],
+	"send_email": [
+		{ "name": "EMAIL", "allowed_sender_addresses": ["hd1-threat-assessment-companion@poteris.dev"] }
+	],
 	// Plain settings for the live app (not secret): change them with a commit. Secrets go on
 	// your project's page in the hack day app. On your laptop, .env.development has these.
 	"vars": { "OPENROUTER_MODEL": "openrouter/auto" }

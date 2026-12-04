@@ -4,14 +4,15 @@ https://onlineharassmentfieldmanual.pen.org/assessing-online-threats/
 https://onlineharassmentfieldmanual.pen.org/defining-online-harassment-a-glossary-of-terms/
 https://open.nytimes.com/how-to-dox-yourself-on-the-internet-d2892b4c5954
 
-https://onlineviolenceresponsehub.org/ 
+https://onlineviolenceresponsehub.org/
 https://newsrooms-ontheline.ipi.media/wp-content/uploads/2020/02/IPI_newsrooms_protocol_address_online_harassment_ok_022020.pdf
 
 ### An example of a charity that went through this: https://www.thebureauinvestigates.com/stories/2026-07-06/sinister-calls-and-threats-against-schools-how-a-migrant-charity-was-targeted-by-the-far-right
 
 #### Useful Questions to classify your harassment
+
 Is your harasser affiliated with the state?
- 
+
 Has your harasser made an explicit threat that names you specifically and/or includes specific details (“Someone should do something” VS “Here is how I am going to do this thing to you”)?
 
 Does the content of your harasser’s messages contain personal details about you or your loved one(s) (e.g., your location, your place of employment, the name of your child’s school)?
