@@ -2,7 +2,7 @@
 	type View = 'dashboard' | 'monitoring' | 'guidance' | 'setup';
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
-	let active = $state<View>('dashboard');
+	let active = $state<View>('monitoring');
 
 	const navItems: { id: View; label: string }[] = [
 		{ id: 'monitoring', label: 'Monitoring' },
@@ -164,7 +164,7 @@
 	let colorFor = (value: number) => (value < 2 ? '#16a34a' : value < 3.5 ? '#d97706' : '#dc2626');
 </script>
 
-<svelte:head><title>Charity Monitor — Dashboard</title></svelte:head>
+<svelte:head><title>Charity Monitor — Monitoring</title></svelte:head>
 
 <div class="shell">
 	<nav aria-label="Main">
