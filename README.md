@@ -101,6 +101,28 @@ curl --get 'http://localhost:8787/api/messages' \
   --data-urlencode 'to=2026-12-04T23:59:59.999Z'
 ```
 
+The example below shows one message returned by the production API for `city-of-sanctuary-demo`.
+The original send time was unavailable, so this record uses the report's publication date.
+
+```json
+{
+	"messages": [
+		{
+			"id": "33c9cbae49fd12c064ec4347b01851b2d89e7b0413d934e9e0944f0935822a07",
+			"message_recipient": "city-of-sanctuary-demo",
+			"time_collected": "2026-12-04T14:56:34.061Z",
+			"time_sent": "2026-09-23T00:00:00.000Z",
+			"source_type": "facebook-reported",
+			"source_url": "https://northeastbylines.co.uk/news/politics/newcastle-council-leader-calls-for-end-to-social-media-abuse/",
+			"source_message_id": "bylines-2026-09-23-facebook-01",
+			"message_text": "off back to Ireland",
+			"severity": 1,
+			"tags": ""
+		}
+	]
+}
+```
+
 ### Apply the production database migration
 
 The first valid submission can initialize an empty database using the Worker's existing D1 binding.
