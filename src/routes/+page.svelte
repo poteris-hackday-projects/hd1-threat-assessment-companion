@@ -30,29 +30,90 @@
 		{ id: 'month', label: 'Last month' }
 	];
 
-	// Placeholder overview data until flagged items are stored in DB; reasons map to the
-	// classification questions in Resources.md.
-	const overview: Record<DateRange, { score: number; reasons: string[] }> = {
+	// Reasons map to the classification questions in Resources.md.
+	const REASON_PLAN = 'Someone is mentioning a specific plan to harm you';
+	const REASON_SEXUAL = 'Someone is making a sexual threat';
+	const REASON_CONDUCT =
+		'Repeated, concerted messages across platforms — a possible course of conduct';
+	const REASON_ESCALATION = 'The frequency and volume of threatening messages is escalating';
+
+	type Source = 'facebook' | 'email';
+
+	type FlaggedItem = {
+		id: string;
+		score: number;
+		date: string;
+		source: Source;
+		reason: string;
+	};
+
+	const daysAgo = (n: number) =>
+		new Date(Date.now() - n * 864e5).toLocaleDateString('en-GB', {
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric'
+		});
+
+	// Placeholder flagged items until they are stored in DB.
+	const overview: Record<DateRange, { score: number; items: FlaggedItem[] }> = {
 		'7d': {
 			score: 3.2,
-			reasons: [
-				'Someone is mentioning a specific plan to harm you',
-				'Someone is making a sexual threat'
+			items: [
+				{ id: 'm1', score: 3.2, date: daysAgo(1), source: 'facebook', reason: REASON_PLAN },
+				{ id: 'm2', score: 2.7, date: daysAgo(3), source: 'email', reason: REASON_SEXUAL },
+				{ id: 'm3', score: 1.8, date: daysAgo(6), source: 'facebook', reason: REASON_CONDUCT }
 			]
 		},
 		month: {
 			score: 2.6,
-			reasons: [
-				'Repeated, concerted messages across platforms — a possible course of conduct',
-				'The frequency and volume of threatening messages is escalating'
+			items: [
+				{ id: 'm4', score: 2.6, date: daysAgo(9), source: 'email', reason: REASON_ESCALATION },
+				{ id: 'm5', score: 2.2, date: daysAgo(18), source: 'facebook', reason: REASON_CONDUCT },
+				{ id: 'm6', score: 1.5, date: daysAgo(26), source: 'email', reason: REASON_SEXUAL }
 			]
 		}
 	};
 
+	// Recommended actions per reason, grounded in Resources.md (PEN America field manual,
+	// Online Violence Response Hub, Digital First Aid logging guide).
+	const guidanceByReason: Record<string, string[]> = {
+		[REASON_PLAN]: [
+			'Do not engage: do not reply, argue, or delete the message yet',
+			'Preserve evidence — screenshots, URLs, usernames and timestamps (see the Digital First Aid logging guide)',
+			'Remove your address and other personal details from public repositories, profiles and websites',
+			'Report the threat to the platform and, because it names a specific plan, to the police',
+			'Secure your accounts: change passwords and enable two-factor authentication',
+			'Alert trusted people in your network and ask them not to share your details'
+		],
+		[REASON_SEXUAL]: [
+			'Do not forward or share the content; preserve it as evidence instead',
+			'Report it to the platform for removal and use StopNCII.org if intimate images are involved',
+			'Remove your address and personal details from public repositories and profiles',
+			'Change passwords and enable two-factor authentication on all accounts',
+			'Reach out to someone you trust and to the Online Violence Response Hub for support'
+		],
+		[REASON_CONDUCT]: [
+			'Log every incident with dates, times, platforms and screenshots — the pattern matters',
+			'Report the repeated messages to each platform they appear on',
+			'Remove your address and personal details from public repositories and profiles',
+			'Tell your team so they can recognise and report any contact from the harasser'
+		],
+		[REASON_ESCALATION]: [
+			'Treat the escalation seriously: preserve all new messages as evidence',
+			'Re-check your privacy settings and remove your address from public repositories',
+			'Report to the platform and contact the police if the threats are credible',
+			'Enable two-factor authentication and review who can contact you'
+		]
+	};
+
 	let score = $derived(overview[range].score);
-	let reasons = $derived(overview[range].reasons);
+	let items = $derived(overview[range].items);
+	let selectedId = $state<string | null>(null);
+	let selected = $derived(items.find((item) => item.id === selectedId) ?? items[0]);
+	let guidance = $derived(selected ? (guidanceByReason[selected.reason] ?? []) : []);
 	let fill = $derived((segment: number) => Math.max(0, Math.min(1, score - segment)) * 100);
-	let severityColor = $derived(score < 2 ? '#16a34a' : score < 3.5 ? '#d97706' : '#dc2626');
+	let colorFor = (value: number) => (value < 2 ? '#16a34a' : value < 3.5 ? '#d97706' : '#dc2626');
+	let severityColor = $derived(colorFor(score));
 </script>
 
 <svelte:head><title>Charity Monitor — Dashboard</title></svelte:head>
@@ -157,14 +218,49 @@
 						</button>
 					{/each}
 				</div>
-
-				<h3>Top reasons for this threat level</h3>
-				<ul class="reasons">
-					{#each reasons as reason (reason)}
-						<li>{reason}</li>
-					{/each}
-				</ul>
 			</section>
+
+			<div class="monitoring-grid">
+				<div class="tiles" aria-label="Flagged items">
+					{#each items as item (item.id)}
+						<button
+							type="button"
+							class="tile"
+							class:active={selected?.id === item.id}
+							aria-pressed={selected?.id === item.id}
+							onclick={() => (selectedId = item.id)}
+						>
+							<span class="tile-top">
+								<span class="tile-score" style:color={colorFor(item.score)}>
+									{item.score.toFixed(1)}/{severityMax}
+								</span>
+								<span class="tile-date muted">{item.date}</span>
+								<span class="badge {item.source}">{item.source}</span>
+							</span>
+							<span class="tile-reason">{item.reason}</span>
+						</button>
+					{/each}
+				</div>
+
+				<aside class="guidance-panel" aria-label="Guidance for the selected item">
+					{#if selected}
+						<h2>Guidance</h2>
+						<p class="muted">
+							For the {selected.source} item from {selected.date} — severity {selected.score.toFixed(
+								1
+							)}/{severityMax}
+						</p>
+						<p class="guidance-reason"><strong>{selected.reason}</strong></p>
+						<ul>
+							{#each guidance as step (step)}
+								<li>{step}</li>
+							{/each}
+						</ul>
+					{:else}
+						<p class="muted">Select a tile to see recommended actions.</p>
+					{/if}
+				</aside>
+			</div>
 		{:else}
 			<h1>Guidance</h1>
 			<p class="muted">Nothing here yet — this section is under construction.</p>
@@ -324,15 +420,79 @@
 		color: #fff;
 		font-weight: 600;
 	}
-	.threat-overview h3 {
-		margin: 0 0 0.25rem;
+	.monitoring-grid {
+		display: grid;
+		grid-template-columns: 1.3fr 2fr;
+		gap: 1.5rem;
+		margin-top: 1.5rem;
+		align-items: start;
+	}
+	.tiles {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+	.tile {
+		display: grid;
+		gap: 0.35rem;
+		text-align: left;
+		font: inherit;
+		color: inherit;
+		background: #fff;
+		border: 1px solid #e2e2e2;
+		border-radius: 0.5rem;
+		padding: 0.75rem 1rem;
+		cursor: pointer;
+	}
+	.tile:hover {
+		border-color: #bbb;
+		background: #fafafa;
+	}
+	.tile.active {
+		border-color: #1a1a1a;
+		box-shadow: 0 0 0 1px #1a1a1a;
+	}
+	.tile-top {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+	}
+	.tile-score {
+		font-weight: 700;
+		font-size: 1.05rem;
+	}
+	.tile-date {
+		font-size: 0.85rem;
+	}
+	.tile-top .badge {
+		margin-left: auto;
+		text-transform: capitalize;
+	}
+	.badge.facebook {
+		background: #e8f0fe;
+		color: #1a56c4;
+	}
+	.badge.email {
+		background: #f3e8fd;
+		color: #7c3aed;
+	}
+	.tile-reason {
 		font-size: 0.95rem;
 	}
-	.reasons {
+	.guidance-panel {
+		border: 1px solid #e2e2e2;
+		border-radius: 0.5rem;
+		background: #fafafa;
+		padding: 1.25rem 1.5rem;
+	}
+	.guidance-panel h2 {
+		margin-top: 0;
+	}
+	.guidance-panel ul {
 		margin: 0.5rem 0 0;
 		padding-left: 1.25rem;
 	}
-	.reasons li {
+	.guidance-panel li {
 		margin-bottom: 0.4rem;
 	}
 	.integrations {
