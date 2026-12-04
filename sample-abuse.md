@@ -44,4 +44,4 @@ Email: DIE SICKOS [fuckUscuuuum@protonmail.com]
 
 fck you i'm coming for you and your kids next week @ 112 dewsbury lane and ill bring a knife
 
-[Threat markers: specific threat (threat of direct action they will take, mentions date, method); includes personal data (address); threat to kill
+[Threat markers: specific threat (threat of direct action they will take, mentions date, method); includes personal data (address); threat to kill. Level 5]
