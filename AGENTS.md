@@ -48,17 +48,17 @@ work never touches live data. Email locally goes to Mailpit (`npx mailpit`, read
 
 ## Repo layout
 
-| Path | What |
-| --- | --- |
-| `src/routes/` | Pages: add a folder with a `+page.svelte`; server logic in `+page.server.ts` / `+page.ts` |
-| `src/lib/server/` | Server-only code (never imported from the browser) |
-| `src/lib/` | Shared client/server code |
-| `src/env.ts` | Declares the env vars the app reads (`defineEnvVars`); none are static, all read at runtime |
-| `wrangler.jsonc` | Worker config, bindings, plain (non-secret) `vars`, at most 3 cron triggers |
-| `.env.development` | Committed laptop-safe settings |
-| `.env.development.local` | Your local secrets — git-ignored, never commit |
-| `.github/workflows/deploy.yml` | Build + deploy on push to `main` |
-| `Resources.md` | Harassment-assessment resources and classification questions |
+| Path                           | What                                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------- |
+| `src/routes/`                  | Pages: add a folder with a `+page.svelte`; server logic in `+page.server.ts` / `+page.ts`   |
+| `src/lib/server/`              | Server-only code (never imported from the browser)                                          |
+| `src/lib/`                     | Shared client/server code                                                                   |
+| `src/env.ts`                   | Declares the env vars the app reads (`defineEnvVars`); none are static, all read at runtime |
+| `wrangler.jsonc`               | Worker config, bindings, plain (non-secret) `vars`, at most 3 cron triggers                 |
+| `.env.development`             | Committed laptop-safe settings                                                              |
+| `.env.development.local`       | Your local secrets — git-ignored, never commit                                              |
+| `.github/workflows/deploy.yml` | Build + deploy on push to `main`                                                            |
+| `Resources.md`                 | Harassment-assessment resources and classification questions                                |
 
 ## Secrets and security (hard rules)
 
@@ -81,11 +81,11 @@ work never touches live data. Email locally goes to Mailpit (`npx mailpit`, read
 
 Keep the binding names; reach them via `event.platform.env`:
 
-| Binding | What |
-| --- | --- |
-| `DB` | D1 (SQLite) database — use for charities, monitored accounts/keywords, flagged items, alerts, recommended actions, audit log |
-| `BUCKET` | R2 bucket — use for stored evidence (screenshots, email attachments), access-controlled |
-| `EMAIL` | Send email from `<repo-name>@poteris.dev` only. Incoming mail to that address is delivered to the Worker's `email` handler — that is the ingestion path for monitored email |
+| Binding  | What                                                                                                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DB`     | D1 (SQLite) database — use for charities, monitored accounts/keywords, flagged items, alerts, recommended actions, audit log                                                |
+| `BUCKET` | R2 bucket — use for stored evidence (screenshots, email attachments), access-controlled                                                                                     |
+| `EMAIL`  | Send email from `<repo-name>@poteris.dev` only. Incoming mail to that address is delivered to the Worker's `email` handler — that is the ingestion path for monitored email |
 
 - Keep `workers_dev` set to `false` in `wrangler.jsonc` (the deploy token can only touch
   this app's Worker; `true` makes deploys fail). Keep `preview_urls` false.
