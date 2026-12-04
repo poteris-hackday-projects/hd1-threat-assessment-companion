@@ -1,6 +1,6 @@
 <script lang="ts">
 	type View = 'dashboard' | 'monitoring' | 'guidance' | 'setup';
-
+	import Monitoring from '#lib/components/Monitoring.svelte';
 	let active = $state<View>('dashboard');
 
 	const navItems: { id: View; label: string }[] = [

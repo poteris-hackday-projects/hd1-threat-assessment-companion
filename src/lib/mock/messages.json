@@ -1,0 +1,42 @@
+[
+    {
+        "id": 1,
+        "source": "Facebook",
+        "message": "We know your name and where you live.",
+        "severity": 5,
+        "nameExposed": true,
+        "addressExposed": true,
+        "containsThreat": true,
+        "coordinatedCampaign": false
+    },
+    {
+        "id": 2,
+        "source": "Facebook",
+        "message": "Everyone should target this organisation.",
+        "severity": 4,
+        "nameExposed": false,
+        "addressExposed": false,
+        "containsThreat": false,
+        "coordinatedCampaign": true
+    },
+    {
+        "id": 3,
+        "source": "Facebook",
+        "message": "You are disgusting and should be ashamed.",
+        "severity": 3,
+        "nameExposed": false,
+        "addressExposed": false,
+        "containsThreat": false,
+        "coordinatedCampaign": false
+    },
+    {
+        "id": 4,
+        "source": "Facebook",
+        "message": "I disagree with your organisation.",
+        "severity": 1,
+        "nameExposed": false,
+        "addressExposed": false,
+        "containsThreat": false,
+        "coordinatedCampaign": false
+    }
+]
