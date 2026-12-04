@@ -1,4 +1,4 @@
-CREATE TABLE messages (
+CREATE TABLE IF NOT EXISTS messages (
     id TEXT PRIMARY KEY NOT NULL,
     message_recipient TEXT NOT NULL,
     time_collected TEXT NOT NULL,
@@ -11,4 +11,4 @@ CREATE TABLE messages (
     tags TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
-CREATE INDEX messages_by_recipient_and_time ON messages (message_recipient, time_sent, id);
+CREATE INDEX IF NOT EXISTS messages_by_recipient_and_time ON messages (message_recipient, time_sent, id);

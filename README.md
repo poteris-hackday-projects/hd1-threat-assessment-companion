@@ -103,9 +103,9 @@ curl --get 'http://localhost:8787/api/messages' \
 
 ### Apply the production database migration
 
-Before using the deployed API, apply the migration to the existing production D1 database from a
-Cloudflare account with write access to it. The template's GitHub workflow deploys the Worker.
-The D1 migration uses separate database access.
+The first valid submission can initialize an empty database using the Worker's existing D1 binding.
+To initialize it before any submissions, apply the migration from a Cloudflare account with write
+access to the production database. The template's GitHub workflow deploys the Worker.
 [Cloudflare D1 migration commands](https://developers.cloudflare.com/workers/wrangler/commands/d1/#d1-migrations-apply)
 
 ```sh

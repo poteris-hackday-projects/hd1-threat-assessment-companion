@@ -1,3 +1,6 @@
+/// <reference types="vite/client" />
+import initialSchema from '../../../migrations/0001_create_messages.sql?raw';
+
 interface MessageInput {
 	message_recipient: string;
 	time_collected: string;
@@ -17,6 +20,10 @@ interface StoredMessage extends MessageInput {
 const MAX_PAGE_SIZE = 100;
 const TIMESTAMP = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})$/;
 const MESSAGE_ID = /^[0-9a-f]{64}$/;
+const initialSchemaStatements = initialSchema
+	.split(';')
+	.map((sql) => sql.trim())
+	.filter(Boolean);
 
 export class MessageValidationError extends Error {}
 
@@ -117,7 +124,18 @@ export async function saveMessage(db: D1Database, input: MessageInput) {
 			severity
 		);
 	const select = db.prepare('SELECT * FROM messages WHERE id = ?').bind(id);
-	const [write, read] = await db.batch<StoredMessage>([insert, select]);
+	const [write, read] = await db.batch<StoredMessage>([insert, select]).catch(async (error) => {
+		if (
+			!(error instanceof Error) ||
+			!/\bno such table: (?:main\.)?messages\b/.test(error.message)
+		) {
+			throw error;
+		}
+		// The hack day deploy provisions the binding. The first submission can initialize its schema.
+		const schema = initialSchemaStatements.map((sql) => db.prepare(sql));
+		const results = await db.batch<StoredMessage>([...schema, insert, select]);
+		return results.slice(schema.length);
+	});
 	const message = read.results[0];
 	if (!message) throw new Error('Message was unavailable after insertion');
 	return { created: write.meta.changes === 1, message };
