@@ -29,5 +29,5 @@
 	],
 	// Plain settings for the live app (not secret): change them with a commit. Secrets go on
 	// your project's page in the hack day app. On your laptop, .env.development has these.
-	"vars": { "OPENROUTER_MODEL": "openrouter/auto" }
+	"vars": { "OPENROUTER_MODEL": "openrouter/auto", "MESSAGE_RECIPIENT": "city-of-sanctuary-demo" }
 }

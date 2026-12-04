@@ -1,6 +1,7 @@
 <script lang="ts">
 	type View = 'dashboard' | 'monitoring' | 'guidance' | 'setup';
-	import Monitoring from '#lib/components/Monitoring.svelte';
+	import type { PageData } from './$types';
+	let { data }: { data: PageData } = $props();
 	let active = $state<View>('dashboard');
 
 	const navItems: { id: View; label: string }[] = [
@@ -37,60 +38,12 @@
 		'Repeated, concerted messages across platforms — a possible course of conduct';
 	const REASON_ESCALATION = 'The frequency and volume of threatening messages is escalating';
 
-	type Source = 'facebook' | 'email';
-
-	type FlaggedItem = {
-		id: string;
-		score: number;
-		date: string;
-		source: Source;
-		reasons: string[];
-		message: string;
-	};
-
-	const daysAgo = (n: number) =>
-		new Date(Date.now() - n * 864e5).toLocaleDateString('en-GB', {
-			day: 'numeric',
-			month: 'short',
-			year: 'numeric'
-		});
-
-	// Placeholder flagged items until they are stored in DB; message bodies stay hidden
-	// unless the user opts in via the "show message content" checkbox.
-	const PLACEHOLDER_MESSAGE = '[Flagged message content — placeholder until stored in DB]';
-	const item = (
-		id: string,
-		score: number,
-		days: number,
-		source: Source,
-		reasons: string[]
-	): FlaggedItem => ({
-		id,
-		score,
-		date: daysAgo(days),
-		source,
-		reasons,
-		message: PLACEHOLDER_MESSAGE
-	});
-
-	const overview: Record<DateRange, { items: FlaggedItem[] }> = {
-		'7d': {
-			items: [
-				item('m1', 4.2, 1, 'facebook', [REASON_PLAN]),
-				item('m2', 3.2, 2, 'email', [REASON_SEXUAL, REASON_PLAN]),
-				item('m3', 2.7, 4, 'facebook', [REASON_CONDUCT, REASON_ESCALATION]),
-				item('m4', 1.8, 6, 'email', [REASON_ESCALATION])
-			]
-		},
-		month: {
-			items: [
-				item('m5', 3.6, 9, 'email', [REASON_ESCALATION, REASON_PLAN]),
-				item('m6', 2.6, 14, 'facebook', [REASON_CONDUCT]),
-				item('m7', 2.2, 21, 'email', [REASON_SEXUAL, REASON_CONDUCT]),
-				item('m8', 1.5, 27, 'facebook', [REASON_CONDUCT])
-			]
-		}
-	};
+	const DAY_MS = 864e5;
+	const formatDate = (iso: string) =>
+		new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+	// source_type is free text (e.g. "facebook-reported", "email"); badge by keyword.
+	const sourceBadge = (source: string) =>
+		source.includes('facebook') ? 'facebook' : source.includes('email') ? 'email' : 'other';
 
 	// Recommended actions per reason, grounded in Resources.md (PEN America field manual,
 	// Online Violence Response Hub, Digital First Aid logging guide).
@@ -133,7 +86,13 @@
 	let panel = $state<'summary' | string | null>(null);
 	let showContent = $state(false);
 
-	let items = $derived(overview[range].items);
+	// Messages come from the Messages API via the server load; the date filter just narrows
+	// the 30-day window the load fetched.
+	let items = $derived(
+		data.messages.filter(
+			(message) => Date.parse(message.timeSent) >= Date.now() - (range === '7d' ? 7 : 30) * DAY_MS
+		)
+	);
 	// Always sorted by descending severity.
 	let sortedItems = $derived([...items].sort((a, b) => b.score - a.score));
 	let filteredItems = $derived(
@@ -235,6 +194,9 @@
 		{:else if active === 'monitoring'}
 			<h1>Monitoring</h1>
 			<p class="muted">Flagged mentions and emails across your monitored channels.</p>
+			{#if data.loadError}
+				<p class="error">Couldn’t load messages from the Messages API: {data.loadError}</p>
+			{/if}
 
 			<section class="ai-summary" aria-label="AI summary of the most important findings">
 				<h2>AI summary</h2>
@@ -245,8 +207,9 @@
 				</p>
 				{#if topItem}
 					<p>
-						Most urgent: <strong>{topItem.reasons.join(' · ')}</strong> ({topItem.source},
-						{topItem.score.toFixed(1)}/{severityMax}, {topItem.date}).
+						Most urgent: <strong>{topItem.reasons.join(' · ') || 'Unclassified'}</strong>
+						({topItem.source}, {topItem.score}/{severityMax},
+						{formatDate(topItem.timeSent)}).
 					</p>
 				{/if}
 				<button
@@ -287,7 +250,7 @@
 							<select bind:value={severityFilter}>
 								<option value="all">All</option>
 								<option value="high">High ({HIGH_SEVERITY}–{severityMax})</option>
-								<option value="medium">Medium (2–{HIGH_SEVERITY - 1}.9)</option>
+								<option value="medium">Medium (2–{HIGH_SEVERITY - 1})</option>
 								<option value="low">Low (under 2)</option>
 							</select>
 						</label>
@@ -299,6 +262,7 @@
 								<th>Score</th>
 								<th>Date</th>
 								<th>Source</th>
+								<th>Link</th>
 								<th>Reasons</th>
 							</tr>
 						</thead>
@@ -317,20 +281,55 @@
 									}}
 								>
 									<td class="row-score" style:color={colorFor(item.score)}>
-										{item.score.toFixed(1)}/{severityMax}
+										{item.score}/{severityMax}
 									</td>
-									<td class="muted">{item.date}</td>
-									<td><span class="badge {item.source}">{item.source}</span></td>
+									<td class="muted">{formatDate(item.timeSent)}</td>
 									<td>
-										<ul class="reason-list">
-											{#each item.reasons as reason (reason)}
-												<li>{reason}</li>
-											{/each}
-										</ul>
+										<span class="badge {sourceBadge(item.source)}">{item.source}</span>
+									</td>
+									<td>
+										{#if item.sourceUrl}
+											<a
+												class="link-icon"
+												href={item.sourceUrl}
+												target="_blank"
+												rel="noopener noreferrer"
+												aria-label="Open original message in a new tab"
+												title={item.sourceUrl}
+												onclick={(e) => e.stopPropagation()}
+												onkeydown={(e) => e.stopPropagation()}
+											>
+												<svg
+													width="16"
+													height="16"
+													viewBox="0 0 24 24"
+													fill="none"
+													stroke="currentColor"
+													stroke-width="2"
+													stroke-linecap="round"
+													stroke-linejoin="round"
+													aria-hidden="true"
+												>
+													<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+													<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+												</svg>
+											</a>
+										{/if}
+									</td>
+									<td>
+										{#if item.reasons.length}
+											<ul class="reason-list">
+												{#each item.reasons as reason (reason)}
+													<li>{reason}</li>
+												{/each}
+											</ul>
+										{:else}
+											<span class="muted">—</span>
+										{/if}
 									</td>
 								</tr>
 							{:else}
-								<tr><td colspan="4" class="muted">No flagged messages match these filters.</td></tr>
+								<tr><td colspan="5" class="muted">No flagged messages match these filters.</td></tr>
 							{/each}
 						</tbody>
 					</table>
@@ -356,29 +355,35 @@
 							Summary guidance across the {items.length}
 							{items.length === 1 ? 'flagged message' : 'flagged messages'} in the {rangeLabel}.
 						</p>
-						<ul>
-							{#each summaryGuidance as step (step)}
-								<li>{step}</li>
-							{/each}
-						</ul>
+						{#if summaryGuidance.length}
+							<ul>
+								{#each summaryGuidance as step (step)}
+									<li>{step}</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="muted">No recommended actions yet — reasons are classified soon.</p>
+						{/if}
 					{:else if selectedItem}
 						{#if showContent}
 							<blockquote class="message-content">{selectedItem.message}</blockquote>
 						{/if}
 						<h2>Guidance</h2>
 						<p class="muted">
-							For the {selectedItem.source} item from {selectedItem.date} — severity {selectedItem.score.toFixed(
-								1
-							)}/{severityMax}
+							For the {selectedItem.source} item from {formatDate(selectedItem.timeSent)} — severity {selectedItem.score}/{severityMax}
 						</p>
 						{#each selectedItem.reasons as reason (reason)}
 							<p class="guidance-reason"><strong>{reason}</strong></p>
 						{/each}
-						<ul>
-							{#each guidance as step (step)}
-								<li>{step}</li>
-							{/each}
-						</ul>
+						{#if guidance.length}
+							<ul>
+								{#each guidance as step (step)}
+									<li>{step}</li>
+								{/each}
+							</ul>
+						{:else}
+							<p class="muted">No recommended actions yet — reasons are classified soon.</p>
+						{/if}
 					{:else}
 						<p class="muted">
 							Select a row — or get the summary guidance — to see recommended actions.
@@ -637,6 +642,24 @@
 	.badge.email {
 		background: #f3e8fd;
 		color: #7c3aed;
+	}
+	.badge.other {
+		background: #f1f1f1;
+		color: #666;
+	}
+	.link-icon {
+		display: inline-flex;
+		align-items: center;
+		color: #1a56c4;
+		border-radius: 0.3rem;
+		padding: 0.15rem;
+	}
+	.link-icon:hover {
+		color: #0b3a8f;
+		background: #e8f0fe;
+	}
+	.error {
+		color: #b42318;
 	}
 	.table-section .badge {
 		text-transform: capitalize;

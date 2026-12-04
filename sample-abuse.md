@@ -9,7 +9,7 @@ You will suffer for this
 
 [Threat markers: appears to be a real name; potentially a work email (mentions a job); vague threat. Level: 4 (requires investigation)]
 
------
+---
 
 Email: Blue Kitten [deskmagician495432@hotmail.co.uk]
 
@@ -20,7 +20,8 @@ Fuck of you corrupt fuckas
 
 [Threat level: 1 - no threat markers]
 
-----
+---
+
 Email: Harold Devon [harrydevon@gmail.co.uk]
 
 You are the lowest form of scum that inhabits our land. To indoctrinate our children
@@ -28,9 +29,9 @@ with this form of acceptance is beyond comprehension. I do not condone violence,
 are many people out there that when they find out which schools are doing this will burn the place down. !! We will all
 be watching and monitoring you people. There will be no escape!!!!
 
-[Threat markers: appears to be a real name (matches email); mentions violence; vague threat of surveillance; vague threat of violence. Level: 4 (requires investigation) 
+[Threat markers: appears to be a real name (matches email); mentions violence; vague threat of surveillance; vague threat of violence. Level: 4 (requires investigation)
 
------
+---
 
 Email: figlebus [figlebus@gmail.com]
 
@@ -40,7 +41,7 @@ crumble to dust before you're very eyes.
 
 [Threat markers: vague threat of violence. Level: 2]
 
------
+---
 
 Email: DIE SICKOS [fuckUscuuuum@protonmail.com]
 

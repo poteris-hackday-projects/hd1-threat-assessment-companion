@@ -29,6 +29,15 @@ export const variables = defineEnvVars({
 	SITE_URL: optional(
 		"The app's own address, e.g. for links in emails. Locally http://localhost:8787."
 	),
+	MESSAGE_RECIPIENT: {
+		description:
+			'Whose messages the monitoring page lists; GET /api/messages requires message_recipient.',
+		schema: (value: string | undefined) => value || 'city-of-sanctuary-demo'
+	},
+	MESSAGES_API_URL: optional(
+		'Base of the Messages API to read, e.g. https://<repo>.poteris.dev (or .../api/messages). ' +
+			'When unset, the app uses its own origin, then SITE_URL. Read-only GETs only.'
+	),
 	SMTP_URL: optional(
 		'Where to send email over SMTP, if your app does. Locally Mailpit, smtp://localhost:1025.'
 	)
