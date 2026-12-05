@@ -201,6 +201,19 @@ build that answered, and the cost (about $0.000025 a message). `--model <id>` tr
 One model. `pnpm -s assess` also works. Without `-s`, pnpm prints a header that breaks `--json`
 output in a pipe.
 
+To ask a model on your own server instead of OpenRouter (no OpenRouter key needed):
+
+```sh
+scripts/assess.ts --server http://localhost:8001 --model kev-latest < message.txt   # a System One server
+scripts/assess.ts --laya < message.txt                                             # the Laya API, see below
+```
+
+`--server <url>` sends the same requests to `<url>/v1/systemone`, for a self-hosted decision model
+that speaks TypeSafe's API, such as Kev on llama.cpp; `--model` names the model that server
+expects. `--laya` sends them to the Laya API at `LAYA_URL` (default `http://127.0.0.1:8000`),
+through the SSH tunnel described below. Laya only picks a label, so each of the seven yes/no
+questions becomes its own request with the labels "yes" and "no".
+
 It rates all five messages in `sample-abuse.md` at their annotated levels. The rules were written
 from those same five messages, though, and none of them is level 3, so the level-3 rule is a guess.
 Test it on new annotated messages before relying on it.
@@ -223,9 +236,11 @@ access. Set `LAYA_URL` to reach a server some other way. The server must provide
 you need only to run Laya on your own machine. It also needs PyTorch, which `requirements.txt`
 doesn't list.
 
-Laya couldn't tell the threat levels apart in testing. Its probabilities were close to even, it
-never chose level 4, and it rated the knife threat in `sample-abuse.md` as level 3. Use the Jev
-assessment instead.
+Laya couldn't tell the threat levels apart in testing. Asked to pick a level, its probabilities
+were close to even, it never chose level 4, and it rated the knife threat in `sample-abuse.md` as
+level 3. Asked the seven yes/no questions (`scripts/assess.ts --laya --samples`), it answers yes
+to nearly all of them, so it rates every sample level 5 and matches only the one that is. Use the
+Jev assessment instead.
 
 ## Run the template page on your laptop
 
