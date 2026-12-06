@@ -11,13 +11,20 @@
  *
  * Options:
  *   --json          print the result as JSON instead of text
- *   --model <id>    System One model on OpenRouter (default: JEV_MODEL in threat.ts, one pinned
- *                   build of TypeSafe's Jev)
+ *   --model <id>    the model to ask (default on OpenRouter: JEV_MODEL in threat.ts, one pinned
+ *                   build of TypeSafe's Jev; required with --server; optional with --laya)
+ *   --server <url>  send the System One requests to <url>/v1/systemone instead of OpenRouter: a
+ *                   self-hosted decision model such as Kev on llama.cpp. No OpenRouter key needed.
+ *   --laya          ask the Laya API on our Laya server instead (POST /laya/classify, at LAYA_URL,
+ *                   default http://127.0.0.1:8000, the same as the laya_classify_*.py scripts).
+ *                   Start the tunnel first: ssh -L 8000:localhost:8000 <laya-server>
+ *                   Laya only picks a label, so each yes/no question becomes one request with
+ *                   the labels "yes" and "no", and the marker's probability is Laya's for "yes".
  *
  * The model comes from threat.ts, not OPENROUTER_MODEL: .env.development sets that for the app's
  * chat calls, and Jev is not a chat model.
- * Needs OPENROUTER_API_KEY in .env.development.local (see README, "Settings and secrets").
- * Without it, --samples still runs the sender check, which needs no LLM.
+ * OpenRouter needs OPENROUTER_API_KEY in .env.development.local (see README, "Settings and
+ * secrets"). Without it, --samples still runs the sender check, which needs no model.
  */
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
@@ -30,9 +37,11 @@ import {
 	type SystemOne
 } from '../src/lib/server/threat.ts';
 
-const DEFAULT_MODEL = JEV_MODEL;
-const USAGE = `Usage: scripts/assess.ts [--json] [--model <id>] < message.txt
-       scripts/assess.ts --samples [--json] [--model <id>]`;
+type Answers = Awaited<ReturnType<SystemOne>>['answers'];
+
+const REQUEST_TIMEOUT_MS = 120_000;
+const USAGE = `Usage: scripts/assess.ts [--json] [--model <id>] [--server <url> | --laya] < message.txt
+       scripts/assess.ts --samples [--json] [--model <id>] [--server <url> | --laya]`;
 
 // The same settings files as `pnpm dev`, found from this file so any working directory works.
 // loadEnvFile never overrides a variable that is already set, so the .local file goes first to
@@ -45,43 +54,113 @@ for (const name of ['.env.development.local', '.env.development']) {
 	}
 }
 
+function usageError(message: string): never {
+	console.error(`${message}\n${USAGE}`);
+	process.exit(2);
+}
+
+/** An http(s) URL without a trailing slash, or a usage error naming where it came from. */
+function baseUrl(value: string, from: string): string {
+	const url = URL.parse(value);
+	if (url?.protocol !== 'http:' && url?.protocol !== 'https:') {
+		usageError(`${from} must be an http:// or https:// URL, not "${value}"`);
+	}
+	return value.replace(/\/+$/, '');
+}
+
 function parseOptions() {
+	let values;
 	try {
-		return parseArgs({
+		values = parseArgs({
 			options: {
 				samples: { type: 'boolean', default: false },
 				json: { type: 'boolean', default: false },
-				model: { type: 'string', default: DEFAULT_MODEL },
+				model: { type: 'string' },
+				server: { type: 'string' },
+				laya: { type: 'boolean', default: false },
 				help: { type: 'boolean', short: 'h', default: false }
 			}
 		}).values;
 	} catch (error) {
-		console.error(`${(error as Error).message}\n${USAGE}`);
-		process.exit(2);
+		usageError((error as Error).message);
 	}
+	if (values.server !== undefined && values.laya) usageError('Use --server or --laya, not both.');
+	if (values.server !== undefined && !values.model) {
+		usageError('--server needs --model: the model name that server expects, e.g. kev-latest.');
+	}
+	return values;
 }
 const options = parseOptions();
-const MODEL = options.model;
 const { OPENROUTER_API_KEY } = process.env;
+const SERVER = options.server === undefined ? null : baseUrl(options.server, '--server');
+const LAYA_URL = baseUrl(process.env.LAYA_URL || 'http://127.0.0.1:8000', 'LAYA_URL');
+/** Only OpenRouter needs a key; our own servers are reached through the SSH tunnel. */
+const NEEDS_KEY = SERVER === null && !options.laya;
+/** With --laya an empty model means "the Laya server's default". */
+const MODEL = options.model ?? (options.laya ? '' : JEV_MODEL);
+
+async function postJson(url: string, body: unknown, headers: Record<string, string> = {}) {
+	let res: Response;
+	try {
+		res = await fetch(url, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json', ...headers },
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+		});
+	} catch (error) {
+		const reason = ((error as Error).cause as Error | undefined)?.message ?? (error as Error).message;
+		const hint = NEEDS_KEY ? '' : ' Is the SSH tunnel to the server running?';
+		throw new Error(`Could not reach ${url}: ${reason}.${hint}`);
+	}
+	if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`);
+	return res.json();
+}
 
 // The same call as systemOne in src/lib/server/llm.ts, which reads $app/env/private and so only
 // runs in the app.
-const systemOne: SystemOne = async (request) => {
-	const res = await fetch('https://openrouter.ai/api/v1/systemone', {
-		method: 'POST',
-		headers: {
-			authorization: `Bearer ${OPENROUTER_API_KEY}`,
-			'content-type': 'application/json',
-			'x-title': 'Charity Tools Hack Day'
-		},
-		body: JSON.stringify(request)
+const openRouterSystemOne: SystemOne = (request) =>
+	postJson('https://openrouter.ai/api/v1/systemone', request, {
+		authorization: `Bearer ${OPENROUTER_API_KEY}`,
+		'x-title': 'Charity Tools Hack Day'
 	});
-	if (!res.ok) throw new Error(`OpenRouter ${res.status}: ${(await res.text()).slice(0, 300)}`);
-	return res.json();
+
+/** A self-hosted server that speaks the System One API (TypeSafe's request and response). */
+const serverSystemOne: SystemOne = (request) => postJson(`${SERVER}/v1/systemone`, request);
+
+/**
+ * The Laya API answers one "choice" question per request, so each yes/no question is sent on its
+ * own, with the labels "yes" and "no", and Laya's probability for "yes" stands in for the answer.
+ */
+const layaSystemOne: SystemOne = async ({ model, state, questions }) => {
+	const text = typeof state === 'string' ? state : JSON.stringify(state, null, 2);
+	const answers: Answers = {};
+	for (const [key, question] of Object.entries(questions)) {
+		if (question.type !== 'noul') {
+			throw new Error(`--laya can only ask yes/no questions, and "${key}" is "${question.type}"`);
+		}
+		const labels = {
+			yes: question.criteria?.true ?? 'Yes: the answer to the question is yes.',
+			no: question.criteria?.false ?? 'No: the answer to the question is no.'
+		};
+		const answer = await postJson(`${LAYA_URL}/laya/classify`, {
+			text,
+			instructions: question.instructions ?? '',
+			labels,
+			...(model ? { llmodel: model } : {})
+		});
+		const yes = answer?.probabilities?.yes;
+		if (typeof yes !== 'number') throw new Error(`Laya gave no probability for "yes" on "${key}"`);
+		answers[key] = { type: 'noul', noul: yes };
+	}
+	return { model: `laya${model ? ` ${model}` : ''} at ${LAYA_URL}`, answers };
 };
 
+const systemOne = options.laya ? layaSystemOne : SERVER ? serverSystemOne : openRouterSystemOne;
+
 function formatCost(cost: number | null): string {
-	return cost === null ? 'not reported' : `$${cost.toFixed(6)}`;
+	if (cost !== null) return `$${cost.toFixed(6)}`;
+	return NEEDS_KEY ? 'not reported' : 'none (our own server)';
 }
 
 function formatProbabilities(probabilities: Record<string, number>): string {
@@ -94,29 +173,36 @@ function printJson(value: unknown) {
 	console.log(JSON.stringify(value, null, 2));
 }
 
-/** The messages in sample-abuse.md, without their annotations, and the level each was given. */
+/**
+ * The messages in sample-abuse.md, without their annotations, and the level each was given.
+ * Each message starts at its "Email:" (or "From:") line and runs to the next one; its level is in
+ * the "[Threat ...]" note after it. Splitting on sender lines rather than on "---" separators
+ * copes with a note that sits after its own separator, as Blue Kitten's does.
+ */
 function samples(): { text: string; expected: number }[] {
 	const body = readFileSync(new URL('../sample-abuse.md', import.meta.url), 'utf8');
-	return body
-		.split('\n')
-		.slice(1) // "All data has been anonymised..."
-		.join('\n')
-		.split(/\n-{4,}\n/)
-		.map((block) => {
-			const expected = Number(/Level:?\s*(\d)/i.exec(block)?.[1]);
-			const text = block
-				.replace(/\[Threat[\s\S]*$/, '')
-				.replace(/^Content of message:\n/m, '')
-				.trim();
-			return { text, expected };
-		})
-		.filter((sample) => sample.text && sample.expected);
+	const chunks = body.split(/^(?=(?:email|from)\s*:)/im).slice(1); // drop the intro line
+	const found = [];
+	for (const [i, chunk] of chunks.entries()) {
+		const expected = Number(/Level:?\s*(\d)/i.exec(chunk)?.[1]);
+		const text = chunk
+			.replace(/\[Threat[\s\S]*$/, '')
+			.replace(/^-{3,}\s*$/gm, '')
+			.replace(/^Content of message:\n/m, '')
+			.trim();
+		if (!expected) {
+			console.error(`sample-abuse.md message ${i + 1} has no "Level" in its note: skipped.`);
+			continue;
+		}
+		found.push({ text, expected });
+	}
+	return found;
 }
 
 async function runSamples() {
 	const all = samples();
 
-	if (!OPENROUTER_API_KEY) {
+	if (NEEDS_KEY && !OPENROUTER_API_KEY) {
 		const results = all.map(({ text }, i) => {
 			const sender = parseSender(text);
 			return { sample: i + 1, sender, matches_email: senderMatchesEmail(sender) };
@@ -165,7 +251,7 @@ async function runSamples() {
 async function runStdin() {
 	const text = readFileSync(0, 'utf8').trim();
 	if (!text) throw new Error('No text on stdin: pipe or redirect the message into this script.');
-	if (!OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set: see README.');
+	if (NEEDS_KEY && !OPENROUTER_API_KEY) throw new Error('OPENROUTER_API_KEY is not set: see README.');
 	const a = await assessThreat(text, systemOne, MODEL);
 	if (options.json) {
 		printJson(a);
